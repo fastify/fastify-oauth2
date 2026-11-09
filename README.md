@@ -212,6 +212,7 @@ You can choose some default setup to assign to `auth` option.
 - `YANDEX_CONFIGURATION`
 - `X_CONFIGURATION`
 - `TELEGRAM_CONFIGURATION`
+- `KAKAO_CONFIGURATION`
 
 ### Custom configuration
 
