@@ -418,6 +418,11 @@ fastify.register(oauthPlugin, {
 The `tokenRequestParams` parameter accepts an object that will be translated to additional parameters in the POST body
 when requesting access tokens via the service’s token endpoint.
 
+These parameters are only added to the authorization code exchange. They are not sent when a token is refreshed
+(`getNewAccessTokenUsingRefreshToken`, `refresh()`) or revoked. If your provider needs the client credentials in the
+body of every token request, set `credentials.options.authorizationMethod` to `'body'` instead, as shown for
+[Twitch](#twitch).
+
 ## Examples
 
 See the [`example/`](./examples/) folder for more examples.
@@ -564,7 +569,9 @@ The following providers require additional work to be set up correctly.
 
 ### Twitch
 
-Twitch requires that the request for a token in the oauth2 flow contains the `client_id` and `client_secret` properties in `tokenRequestParams`:
+Twitch expects the `client_id` and `client_secret` in the body of every token request; the `Authorization` header
+sent by default is not enough. Set `authorizationMethod` to `'body'` so that the client credentials are sent in the
+body of the authorization code exchange, token refresh and token revocation.
 
 ```js
 fastify.register(oauthPlugin, {
@@ -574,11 +581,10 @@ fastify.register(oauthPlugin, {
       id: '<CLIENT_ID>',
       secret: '<CLIENT_SECRET>'
     },
-    auth: oauthPlugin.TWITCH_CONFIGURATION
-  },
-  tokenRequestParams: {
-    client_id: '<CLIENT_ID>',
-    client_secret: '<CLIENT_SECRET>',
+    auth: oauthPlugin.TWITCH_CONFIGURATION,
+    options: {
+      authorizationMethod: 'body'
+    }
   },
   // register a fastify url to start the redirect flow
   startRedirectPath: '/login/twitch',
@@ -587,9 +593,12 @@ fastify.register(oauthPlugin, {
 })
 ```
 
+Repeating the credentials in `tokenRequestParams` also works for the login, but they are then missing when the token
+is refreshed, which fails with `missing client id`.
+
 ### LinkedIn
 
-LinkedIn also requires `client_id` and `client_secret` in the body of the token request, otherwise the token exchange fails with `400 Bad Request`. Pass them via `tokenRequestParams` as shown for Twitch above. See [examples/linkedin.js](./examples/linkedin.js).
+LinkedIn also requires `client_id` and `client_secret` in the body of the token request, otherwise the token exchange fails with `400 Bad Request`. Pass them via `tokenRequestParams`, see [examples/linkedin.js](./examples/linkedin.js).
 
 ## License
 
