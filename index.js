@@ -810,6 +810,13 @@ fastifyOauth2.X_CONFIGURATION = {
   tokenPath: '/2/oauth2/token'
 }
 
+fastifyOauth2.TELEGRAM_CONFIGURATION = {
+  authorizeHost: 'https://oauth.telegram.org',
+  authorizePath: '/auth',
+  tokenHost: 'https://oauth.telegram.org',
+  tokenPath: '/token'
+}
+
 module.exports = fp(fastifyOauth2, {
   fastify: '5.x',
   name: '@fastify/oauth2'
