@@ -811,7 +811,7 @@ fastifyOauth2.X_CONFIGURATION = {
 }
 
 module.exports = fp(fastifyOauth2, {
-  fastify: '5.x',
+  fastify: '6.x',
   name: '@fastify/oauth2'
 })
 module.exports.default = fastifyOauth2
