@@ -72,7 +72,7 @@ A complete example is provided at [fastify-discord-oauth2-example](https://githu
 
 ### Usage with `@fastify/cookie`
 
-Since v7.2.0, `@fastify/oauth2` requires the use of cookies to securely implement the OAuth2 exchange. Therefore, if you need `@fastify/cookie` yourself,
+Since v7.2.0, `@fastify/oauth2` uses cookies to carry the OAuth `state` and PKCE code verifier during the authorization code exchange. Cookies are client-side storage and do not provide a single-use server-side state guarantee; see [Set custom state](#set-custom-state) for the required atomic state consumption. Therefore, if you need `@fastify/cookie` yourself,
 you will need to register it _before_ `@fastify/oauth2`.
 
 ```js
@@ -165,6 +165,11 @@ A `__Host-` cookie can only be written by a secure origin, host-only, so neither
 sibling subdomain nor a party answering a plaintext HTTP request for your host can create
 one. If you run a single hostname with no subdomains at all, the flag is defense in depth
 rather than a fix for a reachable problem — but there is no cost to enabling it.
+
+Cookie prefixes only prevent other origins from writing these cookies. They do not make the
+state single-use: clearing cookies in a callback response is not an atomic server-side
+consume, and concurrent callbacks or multiple workers can still accept the same state. See
+[Set custom state](#set-custom-state) for the single-use requirement.
 
 ##### What it requires
 
@@ -311,78 +316,99 @@ callback accepts the request when the `state` query parameter equals the cookie 
 is a double-submit cookie: it proves the two values match, not that the same browser started
 the flow. What keeps another party from writing those cookies in the first place is
 [`hostPrefixedCookies`](#hostprefixedcookies), which you should enable unless you are pinned
-to plain HTTP; the state and verifier cookies are also cleared once a callback has been
-processed, so a state cannot be replayed.
+to plain HTTP.
 
-For a stronger guarantee, bind the state to the session of the browser that started the flow
-and consume it at the callback. `generateStateFunction` accepts a function to generate the
-`state` parameter for the OAUTH flow. This function receives the Fastify instance's `request`
-object as a parameter. The `state` parameter will be also set into a `httpOnly`,
-`sameSite: Lax` cookie.
-When you set it, it is required to provide the function `checkStateFunction` in order to validate the states generated.
+Clearing the state and verifier cookies in the callback response is **not** an atomic
+server-side consume. Cookie deletion is sent to the browser as a `Set-Cookie` header and
+does not invalidate anything on the server. Two concurrent callbacks carrying the same
+cookie snapshot — or callbacks served by different workers or replicas — can therefore
+both pass the state check and reach the token endpoint. Cookie signing, `__Host-` cookie
+prefixes, PKCE, and single-use authorization codes do not prevent this race. Do not rely
+on cookie deletion to make `state` single-use or to prevent replay.
 
-```js
-  fastify.register(oauthPlugin, {
-    name: 'facebookOAuth2',
-    credentials: {
-      client: {
-        id: '<CLIENT_ID>',
-        secret: '<CLIENT_SECRET>'
-      },
-      auth: oauthPlugin.FACEBOOK_CONFIGURATION
-    },
-    // register a fastify url to start the redirect flow
-    startRedirectPath: '/login/facebook',
-    // facebook redirect here after the user login
-    callbackUri: 'http://localhost:3000/login/facebook/callback',
-    // custom function to generate the state
-    generateStateFunction: (request) => {
-      const state = request.query.customCode
-      request.session.state = state
-      return state
-    },
-    // custom function to check the state is valid
-    checkStateFunction: (request, callback) => {
-      if (request.query.state === request.session.state) {
-        callback()
-        return
-      }
-      callback(new Error('Invalid state'))
-    }
-  })
-```
+To make the state single-use, bind it to the browser session that started the flow and
+consume it **atomically in a shared, strongly consistent server-side store** before
+exchanging the authorization code. Use a single atomic operation such as Redis `GETDEL`
+or SQL `DELETE ... RETURNING` (or an equivalent conditional delete/update). The operation
+must run before the token request, return the stored record to exactly one caller, and fail
+closed when the record is missing, expired, mismatched, or the store errors. Bind the
+record to at least the provider/client and a session or PKCE verifier hash, and use a short
+TTL. An in-memory map is only sufficient for a single process; all workers and replicas
+must share the same store for the guarantee to hold.
 
-Async functions are supported here, and the fastify instance can be accessed via `this`.
+`generateStateFunction` accepts a function to generate the `state` parameter for the OAuth
+flow. This function receives the Fastify instance's `request` object as a parameter. The
+`state` parameter will also be set into a `httpOnly`, `sameSite: Lax` cookie. When you set
+it, you must also provide `checkStateFunction` to validate and consume the state. Async
+functions are supported, and the Fastify instance can be accessed via `this`.
+
+The following example uses Redis and a session identifier. It assumes the application has
+a session plugin and a Redis client accessible as `this.redis`; adjust the session and
+store calls to your own stack. The consume step must be atomic: read the state and delete
+it in one operation, never as `GET` followed by `DEL`.
 
 ```js
-  fastify.register(oauthPlugin, {
-    name: 'facebookOAuth2',
-    credentials: {
-      client: {
-        id: '<CLIENT_ID>',
-        secret: '<CLIENT_SECRET>'
-      },
-      auth: oauthPlugin.FACEBOOK_CONFIGURATION
+const crypto = require('node:crypto')
+
+const clientId = '<CLIENT_ID>'
+const stateKey = (state) =>
+  `oauth2:state:${crypto.createHash('sha256').update(state).digest('base64url')}`
+
+fastify.register(oauthPlugin, {
+  name: 'facebookOAuth2',
+  credentials: {
+    client: {
+      id: clientId,
+      secret: '<CLIENT_SECRET>'
     },
-    // register a fastify url to start the redirect flow
-    startRedirectPath: '/login/facebook',
-    // facebook redirect here after the user login
-    callbackUri: 'http://localhost:3000/login/facebook/callback',
-    // custom function to generate the state and store it into the redis
-    generateStateFunction: async function (request) {
-      const state = request.query.customCode
-      await this.redis.set(stateKey, state)
-      return state
-    },
-    // custom function to check the state is valid
-    checkStateFunction: async function (request, callback) {
-      if (request.query.state !== request.session.state) {
-        throw new Error('Invalid state')
-      }
-      return true
+    auth: oauthPlugin.FACEBOOK_CONFIGURATION
+  },
+  // register a fastify url to start the redirect flow
+  startRedirectPath: '/login/facebook',
+  // facebook redirect here after the user login
+  callbackUri: 'http://localhost:3000/login/facebook/callback',
+  generateStateFunction: async function (request) {
+    if (!request.session?.id) {
+      throw new Error('Session is required to bind OAuth state')
     }
-  })
+    const state = crypto.randomBytes(32).toString('base64url')
+    const record = JSON.stringify({
+      provider: 'facebookOAuth2',
+      clientId,
+      sessionId: request.session.id
+    })
+    await this.redis.set(stateKey(state), record, { NX: true, EX: 600 })
+    return state
+  },
+  checkStateFunction: async function (request) {
+    const state = request.query.state
+    if (typeof state !== 'string') {
+      throw new Error('Invalid state')
+    }
+    // GETDEL is atomic: only one concurrent callback can retrieve the record.
+    // With node-redis v4 use getDel(); with ioredis use getdel().
+    const raw = await this.redis.getDel(stateKey(state))
+    if (!raw) {
+      throw new Error('Invalid state')
+    }
+    const record = JSON.parse(raw)
+    if (
+      record.provider !== 'facebookOAuth2' ||
+      record.clientId !== clientId ||
+      record.sessionId !== request.session?.id
+    ) {
+      throw new Error('Invalid state')
+    }
+    return true
+  }
+})
 ```
+
+With a SQL-backed store, the consume step is a single statement such as
+`DELETE FROM oauth2_states WHERE state_hash = $1 AND expires_at > now() RETURNING provider, client_id, session_hash, verifier_hash`,
+followed by the same binding checks. Keep cookie deletion for cleanup if you use
+`getAccessTokenFromAuthorizationCodeFlow(request, reply)`, but treat the atomic store
+consume as the replay-prevention gate.
 
 ## Set custom callbackUri Parameters
 
@@ -463,7 +489,7 @@ This fastify plugin adds 6 utility decorators to your fastify instance using the
   - `expires_in` (number of seconds for the token to expire, e.g. `240000`)
 
 - OR `getAccessTokenFromAuthorizationCodeFlow(request, reply, callback)` variant with 3 arguments, which is the recommended form and required when the PKCE extension is used.
-  Passing `reply` allows fastify-oauth2 to delete the state and PKCE code_verifier cookies, so that they do not stay in the browser if the server has an issue when fetching the token, and so that a state which already reached the callback cannot be replayed. See [Google With PKCE example for more](./examples/google-with-pkce.js).
+  Passing `reply` allows fastify-oauth2 to clear the state and PKCE code_verifier cookies from the browser as cleanup and defense in depth if the server has an issue when fetching the token. Cookie deletion is a client-side `Set-Cookie` operation and does not provide an atomic server-side single-use state guarantee; see [Set custom state](#set-custom-state). See [Google With PKCE example for more](./examples/google-with-pkce.js).
 
   _Important to note_: if your provider supports `S256` as code_challenge_method, always prefer that.
   Only use `plain` when your provider doesn't support `S256`.
