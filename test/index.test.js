@@ -2132,10 +2132,91 @@ test('preset configuration generate-callback-uri-params', async t => {
   })
 })
 
+test('ANYOAUTH_CONFIGURATION preset', t => {
+  t.assert.deepStrictEqual(fastifyOauth2.ANYOAUTH_CONFIGURATION, {
+    authorizeHost: 'https://api.anyoauth.com',
+    authorizePath: '/authorize',
+    tokenHost: 'https://api.anyoauth.com',
+    tokenPath: '/v1/token'
+  })
+})
+
+test('ANYOAUTH_CONFIGURATION with PKCE S256 and provider callbackUriParams', async t => {
+  const fastify = createFastify({ logger: { level: 'silent' } })
+
+  fastify.register(fastifyOauth2, {
+    name: 'anyoauthOAuth2',
+    credentials: {
+      client: {
+        id: 'my-client-id',
+        secret: 'my-secret'
+      },
+      auth: fastifyOauth2.ANYOAUTH_CONFIGURATION
+    },
+    startRedirectPath: '/login/anyoauth',
+    callbackUri: 'http://localhost:3000/callback',
+    callbackUriParams: {
+      provider: 'google'
+    },
+    pkce: 'S256'
+  })
+
+  fastify.get('/callback', async function (request, reply) {
+    const { token } = await this.anyoauthOAuth2.getAccessTokenFromAuthorizationCodeFlow(request, reply)
+    return { access_token: token.access_token }
+  })
+
+  after(() => fastify.close())
+
+  const login = await fastify.inject({ method: 'GET', url: '/login/anyoauth' })
+
+  t.assert.strictEqual(login.statusCode, 302)
+  const authorizeUrl = new URL(login.headers.location)
+  t.assert.strictEqual(authorizeUrl.origin, 'https://api.anyoauth.com')
+  t.assert.strictEqual(authorizeUrl.pathname, '/authorize')
+  t.assert.strictEqual(authorizeUrl.searchParams.get('response_type'), 'code')
+  t.assert.strictEqual(authorizeUrl.searchParams.get('client_id'), 'my-client-id')
+  t.assert.strictEqual(authorizeUrl.searchParams.get('redirect_uri'), 'http://localhost:3000/callback')
+  t.assert.strictEqual(authorizeUrl.searchParams.get('provider'), 'google')
+  t.assert.strictEqual(authorizeUrl.searchParams.get('code_challenge_method'), 'S256')
+  t.assert.match(authorizeUrl.searchParams.get('code_challenge'), /^[A-Za-z0-9_-]{43}$/)
+
+  const state = authorizeUrl.searchParams.get('state')
+  t.assert.ok(state)
+  t.assert.deepStrictEqual(
+    login.cookies.map(cookie => cookie.name).sort(),
+    ['oauth2-code-verifier', 'oauth2-redirect-state']
+  )
+
+  const tokenScope = nock('https://api.anyoauth.com')
+    .matchHeader('Authorization', 'Basic ' + Buffer.from('my-client-id:my-secret').toString('base64'))
+    .post('/v1/token', 'grant_type=authorization_code&code=my-code&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcallback&code_verifier=myverifier')
+    .reply(200, {
+      access_token: 'aop_token',
+      token_type: 'Bearer',
+      expires_in: 900,
+      scope: 'profile'
+    })
+
+  const callback = await fastify.inject({
+    method: 'GET',
+    url: '/callback?code=my-code&state=' + encodeURIComponent(state),
+    cookies: {
+      'oauth2-redirect-state': state,
+      'oauth2-code-verifier': 'myverifier'
+    }
+  })
+
+  t.assert.strictEqual(callback.statusCode, 200)
+  t.assert.deepStrictEqual(JSON.parse(callback.payload), { access_token: 'aop_token' })
+  t.assert.ok(tokenScope.isDone())
+})
+
 test('preset configuration generate-callback-uri-params', t => {
-  t.plan(64)
+  t.plan(68)
 
   const presetConfigs = [
+    'ANYOAUTH_CONFIGURATION',
     'FACEBOOK_CONFIGURATION',
     'GITHUB_CONFIGURATION',
     'GITLAB_CONFIGURATION',

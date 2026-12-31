@@ -2,6 +2,7 @@ import { FastifyPluginCallback, FastifyReply, FastifyRequest, FastifyInstance } 
 import { CookieSerializeOptions } from '@fastify/cookie'
 
 interface FastifyOauth2 extends FastifyPluginCallback<fastifyOauth2.FastifyOAuth2Options> {
+  ANYOAUTH_CONFIGURATION: fastifyOauth2.ProviderConfiguration;
   APPLE_CONFIGURATION: fastifyOauth2.ProviderConfiguration;
   DISCORD_CONFIGURATION: fastifyOauth2.ProviderConfiguration;
   FACEBOOK_CONFIGURATION: fastifyOauth2.ProviderConfiguration;

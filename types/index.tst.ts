@@ -171,6 +171,7 @@ expect(simpleOauth2Options.auth).type.toBeAssignableTo<ProviderConfiguration>()
 expect(fastifyOauth2).type.not.toBeCallableWith()
 expect(fastifyOauth2).type.not.toBeCallableWith(server, {}, () => {})
 
+expect(fastifyOauth2.ANYOAUTH_CONFIGURATION).type.toBe<ProviderConfiguration>()
 expect(fastifyOauth2.DISCORD_CONFIGURATION).type.toBe<ProviderConfiguration>()
 expect(fastifyOauth2.FACEBOOK_CONFIGURATION).type.toBe<ProviderConfiguration>()
 expect(fastifyOauth2.GITHUB_CONFIGURATION).type.toBe<ProviderConfiguration>()

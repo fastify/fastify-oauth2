@@ -673,6 +673,13 @@ function formatEndpoint (ep) {
   return { host: `${protocol}//${host}`, path: pathname }
 }
 
+fastifyOauth2.ANYOAUTH_CONFIGURATION = {
+  authorizeHost: 'https://api.anyoauth.com',
+  authorizePath: '/authorize',
+  tokenHost: 'https://api.anyoauth.com',
+  tokenPath: '/v1/token'
+}
+
 fastifyOauth2.APPLE_CONFIGURATION = {
   authorizeHost: 'https://appleid.apple.com',
   authorizePath: '/auth/authorize',

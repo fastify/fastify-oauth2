@@ -195,6 +195,7 @@ than failing with `Invalid state`.
 
 You can choose some default setup to assign to `auth` option.
 
+- `ANYOAUTH_CONFIGURATION`
 - `APPLE_CONFIGURATION`
 - `FACEBOOK_CONFIGURATION`
 - `GITHUB_CONFIGURATION`
@@ -423,6 +424,51 @@ These parameters are only added to the authorization code exchange. They are not
 (`getNewAccessTokenUsingRefreshToken`, `refresh()`) or revoked. If your provider needs the client credentials in the
 body of every token request, set `credentials.options.authorizationMethod` to `'body'` instead, as shown for
 [Twitch](#twitch).
+
+## AnyOAuth
+
+[AnyOAuth](https://anyoauth.com/) is an OAuth 2.0 broker for Google, GitHub and passwordless email. Register the exact callback URI in your AnyOAuth project, then use the `ANYOAUTH_CONFIGURATION` preset.
+
+AnyOAuth requires `pkce: 'S256'` and accepts an optional `provider` authorization parameter (`google`, `github` or `email`) to pick the upstream provider for that request; when it is omitted, AnyOAuth uses the project's default provider. The preset works in the standard authorization code flow because AnyOAuth also accepts form-encoded token requests with HTTP Basic client credentials.
+
+```js
+const fastify = require('fastify')({ logger: { level: 'trace' } })
+const oauthPlugin = require('@fastify/oauth2')
+
+fastify.register(oauthPlugin, {
+  name: 'anyoauthOAuth2',
+  credentials: {
+    client: {
+      id: '<ANYOAUTH_CLIENT_ID>',
+      secret: '<ANYOAUTH_CLIENT_SECRET>'
+    },
+    auth: oauthPlugin.ANYOAUTH_CONFIGURATION
+  },
+  startRedirectPath: '/login/anyoauth',
+  callbackUri: 'http://localhost:3000/login/anyoauth/callback',
+  callbackUriParams: {
+    provider: 'google' // or 'github' / 'email'; omit to use the project default
+  },
+  pkce: 'S256' // required by AnyOAuth
+})
+
+fastify.get('/login/anyoauth/callback', async function (request, reply) {
+  const { token } = await this.anyoauthOAuth2.getAccessTokenFromAuthorizationCodeFlow(request, reply)
+
+  // The AnyOAuth access token is a short-lived profile token. Read the normalized profile:
+  const profileResponse = await fetch('https://api.anyoauth.com/v1/profile', {
+    headers: { Authorization: `Bearer ${token.access_token}` }
+  })
+
+  if (!profileResponse.ok) {
+    return reply.code(502).send({ error: 'profile_fetch_failed' })
+  }
+
+  return profileResponse.json()
+})
+```
+
+AnyOAuth issues profile-only tokens that expire after 15 minutes and does not support the refresh token grant on this endpoint, so create your own application session after reading the profile. To offer more than one provider, register one plugin instance per provider with a distinct `name`, `startRedirectPath`, `callbackUri` and `callbackUriParams.provider`.
 
 ## Examples
 
