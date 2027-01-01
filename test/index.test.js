@@ -2133,7 +2133,7 @@ test('preset configuration generate-callback-uri-params', async t => {
 })
 
 test('preset configuration generate-callback-uri-params', t => {
-  t.plan(64)
+  t.plan(68)
 
   const presetConfigs = [
     'FACEBOOK_CONFIGURATION',
@@ -2151,7 +2151,8 @@ test('preset configuration generate-callback-uri-params', t => {
     'EPIC_GAMES_CONFIGURATION',
     'YANDEX_CONFIGURATION',
     'X_CONFIGURATION',
-    'TELEGRAM_CONFIGURATION'
+    'TELEGRAM_CONFIGURATION',
+    'KAKAO_CONFIGURATION'
   ]
 
   for (const configName of presetConfigs) {

@@ -19,6 +19,7 @@ interface FastifyOauth2 extends FastifyPluginCallback<fastifyOauth2.FastifyOAuth
   YANDEX_CONFIGURATION: fastifyOauth2.ProviderConfiguration;
   X_CONFIGURATION: fastifyOauth2.ProviderConfiguration;
   TELEGRAM_CONFIGURATION: fastifyOauth2.ProviderConfiguration;
+  KAKAO_CONFIGURATION: fastifyOauth2.ProviderConfiguration;
 }
 
 declare namespace fastifyOauth2 {

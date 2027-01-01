@@ -817,6 +817,16 @@ fastifyOauth2.TELEGRAM_CONFIGURATION = {
   tokenPath: '/token'
 }
 
+/**
+ * Kakao Login docs https://developers.kakao.com/docs/latest/en/kakaologin/rest-api
+ */
+fastifyOauth2.KAKAO_CONFIGURATION = {
+  authorizeHost: 'https://kauth.kakao.com',
+  authorizePath: '/oauth/authorize',
+  tokenHost: 'https://kauth.kakao.com',
+  tokenPath: '/oauth/token'
+}
+
 module.exports = fp(fastifyOauth2, {
   fastify: '5.x',
   name: '@fastify/oauth2'
